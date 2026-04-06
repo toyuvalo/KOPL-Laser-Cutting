@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>img2gcode - Image to Laser G-code</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a2e; color: #e0e0e0; min-height: 100vh; }
+        .header { background: #16213e; padding: 20px 30px; border-bottom: 2px solid #0f3460; }
+        .header h1 { font-size: 24px; color: #e94560; }
+        .header p { color: #888; font-size: 14px; margin-top: 4px; }
+        .container { display: grid; grid-template-columns: 350px 1fr; gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; }
+        .panel { background: #16213e; border-radius: 8px; padding: 20px; border: 1px solid #0f3460; }
+        .panel h2 { font-size: 16px; color: #e94560; margin-bottom: 15px; border-bottom: 1px solid #0f3460; padding-bottom: 8px; }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; font-size: 13px; color: #aaa; margin-bottom: 4px; }
+        .form-group input, .form-group select { width: 100%; padding: 8px; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 4px; color: #e0e0e0; font-size: 14px; }
+        .form-group input[type="checkbox"] { width: auto; margin-right: 8px; }
+        .form-group .checkbox-label { display: flex; align-items: center; font-size: 14px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .upload-zone { border: 2px dashed #0f3460; border-radius: 8px; padding: 30px; text-align: center; cursor: pointer; transition: border-color 0.2s; margin-bottom: 15px; }
+        .upload-zone:hover { border-color: #e94560; }
+        .upload-zone.dragover { border-color: #e94560; background: rgba(233, 69, 96, 0.1); }
+        .upload-zone input { display: none; }
+        .upload-zone p { color: #888; font-size: 14px; }
+        .upload-zone .filename { color: #e94560; font-weight: bold; margin-top: 8px; }
+        .btn { display: block; width: 100%; padding: 12px; background: #e94560; color: white; border: none; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        .btn:hover { background: #c73e54; }
+        .btn:disabled { background: #555; cursor: not-allowed; }
+        .btn-secondary { background: #0f3460; margin-top: 8px; }
+        .btn-secondary:hover { background: #1a4a8a; }
+        .preview-area { display: grid; grid-template-rows: auto 1fr; gap: 15px; }
+        .preview-tabs { display: flex; gap: 10px; }
+        .preview-tabs button { padding: 8px 16px; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 4px; color: #aaa; cursor: pointer; font-size: 13px; }
+        .preview-tabs button.active { background: #0f3460; color: #e94560; border-color: #e94560; }
+        .preview-content { background: #0d0d1a; border-radius: 8px; border: 1px solid #0f3460; min-height: 400px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+        .preview-content svg { max-width: 100%; max-height: 100%; }
+        .preview-content canvas { max-width: 100%; max-height: 100%; }
+        .preview-content pre { padding: 15px; font-size: 12px; color: #8f8; overflow: auto; width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+        .info-bar { display: flex; gap: 20px; padding: 10px 15px; background: #0d0d1a; border-radius: 4px; font-size: 13px; color: #888; margin-top: 10px; }
+        .info-bar span { color: #e94560; }
+        .status { padding: 10px; border-radius: 4px; margin-top: 10px; font-size: 13px; display: none; }
+        .status.error { display: block; background: rgba(233, 69, 96, 0.2); color: #e94560; }
+        .status.success { display: block; background: rgba(69, 233, 96, 0.2); color: #45e960; }
+        .spinner { display: none; margin: 10px auto; width: 30px; height: 30px; border: 3px solid #0f3460; border-top: 3px solid #e94560; border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .download-btns { display: none; margin-top: 15px; }
+        .section-label { font-size: 12px; color: #666; text-transform: uppercase; letter-spacing: 1px; margin: 15px 0 8px 0; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>img2gcode</h1>
+        <p>Convert any image to laser engraving G-code for CNC 3018</p>
+    </div>
+
+    <div class="container">
+        <div class="controls">
+            <div class="panel">
+                <h2>Input Image</h2>
+                <div class="upload-zone" id="dropZone">
+                    <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.bmp,.gif,.tiff,.svg">
+                    <p>Drop image here or click to browse</p>
+                    <p>PNG, JPG, BMP, GIF, SVG</p>
+                    <div class="filename" id="fileName"></div>
+                </div>
+
+                <div class="section-label">Image Processing</div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Threshold (1-255)</label>
+                        <input type="number" id="threshold" value="128" min="1" max="255">
+                    </div>
+                    <div class="form-group">
+                        <label>&nbsp;</label>
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="invert"> Invert colors
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-top: 15px;">
+                <h2>Output Size</h2>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Height (mm)</label>
+                        <input type="number" id="height_mm" value="20" min="1" max="500">
+                    </div>
+                    <div class="form-group">
+                        <label>Width (mm, blank=auto)</label>
+                        <input type="number" id="width_mm" placeholder="proportional">
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel" style="margin-top: 15px;">
+                <h2>Laser Settings</h2>
+
+                <div class="section-label">Outline</div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Power (S, 0-1000)</label>
+                        <input type="number" id="outline_power" value="250" min="0" max="1000">
+                    </div>
+                    <div class="form-group">
+                        <label>Feed (mm/min)</label>
+                        <input type="number" id="outline_feed" value="400" min="10" max="5000">
+                    </div>
+                </div>
+
+                <div class="section-label">Fill</div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="do_fill" checked> Enable fill
+                    </label>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Power (S, 0-1000)</label>
+                        <input type="number" id="fill_power" value="180" min="0" max="1000">
+                    </div>
+                    <div class="form-group">
+                        <label>Feed (mm/min)</label>
+                        <input type="number" id="fill_feed" value="500" min="10" max="5000">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Line spacing (mm)</label>
+                        <input type="number" id="fill_spacing" value="0.5" min="0.1" max="5" step="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label>Angle (degrees)</label>
+                        <input type="number" id="fill_angle" value="45" min="0" max="90">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="crosshatch" checked> Cross-hatch (two-pass fill)
+                    </label>
+                </div>
+            </div>
+
+            <div style="margin-top: 15px;">
+                <button class="btn" id="convertBtn" disabled>Convert to G-code</button>
+                <div class="spinner" id="spinner"></div>
+                <div class="status" id="status"></div>
+                <div class="download-btns" id="downloadBtns">
+                    <a href="/download/gcode" class="btn btn-secondary" download>Download G-code</a>
+                    <a href="/download/svg" class="btn btn-secondary" download>Download SVG</a>
+                </div>
+            </div>
+        </div>
+
+        <div class="preview-area">
+            <div class="panel" style="height: 100%;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                    <h2 style="margin: 0; border: none; padding: 0;">Preview</h2>
+                    <div class="preview-tabs">
+                        <button class="active" data-tab="svg">SVG Trace</button>
+                        <button data-tab="gcode">G-code Path</button>
+                        <button data-tab="raw">Raw G-code</button>
+                    </div>
+                </div>
+                <div class="preview-content" id="previewContent">
+                    <p style="color: #555;">Upload an image to begin</p>
+                </div>
+                <div class="info-bar" id="infoBar" style="display: none;">
+                    <div>Size: <span id="infoSize">-</span></div>
+                    <div>Paths: <span id="infoPaths">-</span></div>
+                    <div>Lines: <span id="infoLines">-</span></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const fileName = document.getElementById('fileName');
+        const convertBtn = document.getElementById('convertBtn');
+        const spinner = document.getElementById('spinner');
+        const status = document.getElementById('status');
+        const downloadBtns = document.getElementById('downloadBtns');
+        const previewContent = document.getElementById('previewContent');
+        const infoBar = document.getElementById('infoBar');
+
+        let currentTab = 'svg';
+        let lastResult = null;
+
+        // File upload
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                onFileSelect();
+            }
+        });
+        fileInput.addEventListener('change', onFileSelect);
+
+        function onFileSelect() {
+            if (fileInput.files.length) {
+                fileName.textContent = fileInput.files[0].name;
+                convertBtn.disabled = false;
+            }
+        }
+
+        // Tab switching
+        document.querySelectorAll('.preview-tabs button').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.preview-tabs button').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentTab = btn.dataset.tab;
+                renderPreview();
+            });
+        });
+
+        // Convert
+        convertBtn.addEventListener('click', async () => {
+            if (!fileInput.files.length) return;
+
+            const formData = new FormData();
+            formData.append('image', fileInput.files[0]);
+
+            ['threshold', 'height_mm', 'width_mm', 'outline_power', 'outline_feed',
+             'fill_power', 'fill_feed', 'fill_spacing', 'fill_angle'].forEach(id => {
+                formData.append(id, document.getElementById(id).value);
+            });
+
+            ['invert', 'do_fill', 'crosshatch'].forEach(id => {
+                formData.append(id, document.getElementById(id).checked ? 'on' : 'off');
+            });
+
+            convertBtn.disabled = true;
+            spinner.style.display = 'block';
+            status.className = 'status';
+            status.style.display = 'none';
+            downloadBtns.style.display = 'none';
+
+            try {
+                const resp = await fetch('/convert', { method: 'POST', body: formData });
+                const data = await resp.json();
+
+                if (data.error) {
+                    status.className = 'status error';
+                    status.textContent = data.error;
+                } else {
+                    lastResult = data;
+                    status.className = 'status success';
+                    status.textContent = `Converted! ${data.info.width_mm}mm x ${data.info.height_mm}mm, ${data.info.num_lines} G-code lines`;
+                    document.getElementById('infoSize').textContent = `${data.info.width_mm} x ${data.info.height_mm} mm`;
+                    document.getElementById('infoPaths').textContent = data.info.num_paths;
+                    document.getElementById('infoLines').textContent = data.info.num_lines;
+                    infoBar.style.display = 'flex';
+                    downloadBtns.style.display = 'block';
+                    renderPreview();
+                }
+            } catch (e) {
+                status.className = 'status error';
+                status.textContent = 'Conversion failed: ' + e.message;
+            }
+
+            convertBtn.disabled = false;
+            spinner.style.display = 'none';
+        });
+
+        function renderPreview() {
+            if (!lastResult) return;
+
+            if (currentTab === 'svg') {
+                previewContent.innerHTML = lastResult.svg;
+                // Style the SVG
+                const svg = previewContent.querySelector('svg');
+                if (svg) {
+                    svg.style.maxWidth = '100%';
+                    svg.style.maxHeight = '100%';
+                    svg.style.padding = '20px';
+                    // Make paths visible on dark bg
+                    svg.querySelectorAll('path').forEach(p => {
+                        p.style.fill = '#e94560';
+                        p.style.stroke = '#e94560';
+                    });
+                }
+            } else if (currentTab === 'gcode') {
+                renderGcodePath();
+            } else {
+                previewContent.innerHTML = `<pre>${escapeHtml(lastResult.gcode_preview)}${lastResult.info.num_lines > 200 ? '\n\n... (truncated, download for full file)' : ''}</pre>`;
+            }
+        }
+
+        function renderGcodePath() {
+            const canvas = document.createElement('canvas');
+            const rect = previewContent.getBoundingClientRect();
+            canvas.width = rect.width || 800;
+            canvas.height = rect.height || 500;
+            previewContent.innerHTML = '';
+            previewContent.appendChild(canvas);
+
+            const ctx = canvas.getContext('2d');
+            const lines = lastResult.gcode_preview.split('\n');
+
+            // Parse all coordinates to find bounds
+            let coords = [];
+            let x = 0, y = 0;
+            for (const line of lines) {
+                const xm = line.match(/X([-\d.]+)/);
+                const ym = line.match(/Y([-\d.]+)/);
+                if (xm) x = parseFloat(xm[1]);
+                if (ym) y = parseFloat(ym[1]);
+                if (xm || ym) coords.push({ x, y, rapid: line.startsWith('G0') });
+            }
+
+            if (!coords.length) return;
+
+            const maxX = Math.max(...coords.map(c => c.x));
+            const maxY = Math.max(...coords.map(c => c.y));
+            const padding = 30;
+            const scaleX = (canvas.width - padding * 2) / (maxX || 1);
+            const scaleY = (canvas.height - padding * 2) / (maxY || 1);
+            const scale = Math.min(scaleX, scaleY);
+
+            ctx.fillStyle = '#0d0d1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            let px = padding, py = canvas.height - padding;
+            for (const c of coords) {
+                const nx = padding + c.x * scale;
+                const ny = canvas.height - padding - c.y * scale;
+                if (!c.rapid) {
+                    ctx.beginPath();
+                    ctx.moveTo(px, py);
+                    ctx.lineTo(nx, ny);
+                    ctx.strokeStyle = c.rapid ? 'rgba(100,100,100,0.3)' : '#e94560';
+                    ctx.lineWidth = c.rapid ? 0.5 : 1;
+                    ctx.stroke();
+                }
+                px = nx;
+                py = ny;
+            }
+        }
+
+        function escapeHtml(s) {
+            return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+    </script>
+</body>
+</html>
